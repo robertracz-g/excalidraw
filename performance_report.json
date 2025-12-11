@@ -1,0 +1,93 @@
+[
+  {
+    "title": "Inefficient IndexedDB Transactions in saveFiles",
+    "description": "The saveFiles method iterates over files and performs individual 'set' operations in parallel, creating N database transactions instead of a single batch operation.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/excalidraw-app/data/LocalData.ts#L212",
+    "filePath": "excalidraw-app/data/LocalData.ts",
+    "lineNumber": 212,
+    "confidence": 1,
+    "rationale": "Replacing the loop of individual 'set' calls with 'setMany' (supported by idb-keyval) will significantly reduce overhead by using a single transaction for all files. This is a standard optimization for IndexedDB.",
+    "context": "      await Promise.all(\n        [...addedFiles].map(async ([id, fileData]) => {\n          try {\n            await set(id, fileData, filesStore);\n            savedFiles.set(id, fileData);\n          } catch (error: any) {\n            console.error(error);\n            erroredFiles.set(id, fileData);\n          }\n        }),\n      );",
+    "language": "typescript",
+    "category": "n+1-query",
+    "estimatedImpact": "high"
+  },
+  {
+    "title": "Redundant Iteration in broadcastScene",
+    "description": "The broadcastScene method iterates over elements twice: once to filter/reduce syncable elements, and again to update broadcastedElementVersions.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/excalidraw-app/collab/Portal.tsx#L154",
+    "filePath": "excalidraw-app/collab/Portal.tsx",
+    "lineNumber": 154,
+    "confidence": 1,
+    "rationale": "The two loops can be merged into a single pass. We can update 'broadcastedElementVersions' within the same loop that filters 'syncableElements', avoiding the second iteration over the result set.",
+    "context": "    const syncableElements = elements.reduce((acc, element) => {\n      if (\n        (syncAll ||\n          !this.broadcastedElementVersions.has(element.id) ||\n          element.version > this.broadcastedElementVersions.get(element.id)!) &&\n        isSyncableElement(element)\n      ) {\n        acc.push(element);\n      }\n      return acc;\n    }, [] as SyncableExcalidrawElement[]);\n\n    const data: SocketUpdateDataSource[typeof updateType] = {\n      type: updateType,\n      payload: {\n        elements: syncableElements,\n      },\n    };\n\n    for (const syncableElement of syncableElements) {\n      this.broadcastedElementVersions.set(\n        syncableElement.id,\n        syncableElement.version,\n      );\n    }",
+    "language": "typescript",
+    "category": "loop-optimization",
+    "estimatedImpact": "medium"
+  },
+  {
+    "title": "Blocking Main Thread with JSON.stringify in Broadcast",
+    "description": "Synchronous JSON.stringify of potentially large socket data can block the main thread during collaboration updates.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/excalidraw-app/collab/Portal.tsx#L91",
+    "filePath": "excalidraw-app/collab/Portal.tsx",
+    "lineNumber": 91,
+    "confidence": 2,
+    "rationale": "Stringifying large objects is CPU intensive and blocking. Ideally, this should be offloaded to a Web Worker or broken into chunks, but that requires more architectural changes.",
+    "context": "  async _broadcastSocketData(\n    data: SocketUpdateData,\n    volatile: boolean = false,\n    roomId?: string,\n  ) {\n    if (this.isOpen()) {\n      const json = JSON.stringify(data);\n      const encoded = new TextEncoder().encode(json);\n      const { encryptedBuffer, iv } = await encryptData(this.roomKey!, encoded);",
+    "language": "typescript",
+    "category": "async-io",
+    "estimatedImpact": "medium"
+  },
+  {
+    "title": "Expensive JSON Hashing in detectChangedAppState",
+    "description": "The app state is stringified to JSON every time it is checked for changes, which involves expensive hashing of the string.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/packages/element/src/store.ts#L475",
+    "filePath": "packages/element/src/store.ts",
+    "lineNumber": 475,
+    "confidence": 2,
+    "rationale": "Calculating a hash of the JSON stringified state is an expensive way to detect changes. A shallow comparison or a more specific deep equality check of relevant properties would be more efficient.",
+    "context": "    const didAppStateChange = Delta.isRightDifferent(\n      this.appState,\n      nextObservedAppState,\n    );\n\n    if (!didAppStateChange) {\n      return;\n    }\n\n    const changedAppStateHash = hashString(\n      JSON.stringify(nextObservedAppState),\n    );",
+    "language": "typescript",
+    "category": "other",
+    "estimatedImpact": "medium"
+  },
+  {
+    "title": "Blocking Main Thread with JSON.stringify in Firebase Save",
+    "description": "Saving elements to Firebase involves synchronous JSON.stringify of all elements, which can freeze the UI for large scenes.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/excalidraw-app/data/firebase.ts#L97",
+    "filePath": "excalidraw-app/data/firebase.ts",
+    "lineNumber": 97,
+    "confidence": 2,
+    "rationale": "Similar to the broadcast issue, this synchronous operation on potentially large datasets blocks the main thread. It should be offloaded or optimized.",
+    "context": "const encryptElements = async (\n  key: string,\n  elements: readonly ExcalidrawElement[],\n): Promise<{ ciphertext: ArrayBuffer; iv: Uint8Array }> => {\n  const json = JSON.stringify(elements);\n  const encoded = new TextEncoder().encode(json);\n  const { encryptedBuffer, iv } = await encryptData(key, encoded);\n\n  return { ciphertext: encryptedBuffer, iv };\n};",
+    "language": "typescript",
+    "category": "async-io",
+    "estimatedImpact": "high"
+  },
+  {
+    "title": "Unnecessary Deep Copy in createElementsSnapshot",
+    "description": "Elements are deep copied every time a snapshot is created, which is a frequent operation.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/packages/element/src/store.ts#L982",
+    "filePath": "packages/element/src/store.ts",
+    "lineNumber": 982,
+    "confidence": 3,
+    "rationale": "The code itself has a TODO suggesting a 'lazy deep clone' using a proxy. Implementing this would avoid unnecessary copying of elements that haven't actually been mutated, but it requires a complex implementation.",
+    "context": "    for (const changedElement of toIterable(changedElements)) {\n      // TODO: consider just creating new instance, once we can ensure that all reference properties on every element are immutable\n      // TODO: consider creating a lazy deep clone, having a one-time-usage proxy over the snapshotted element and deep cloning only if it gets mutated\n      clonedElements.set(changedElement.id, deepCopyElement(changedElement));\n    }\n\n    return clonedElements;",
+    "language": "typescript",
+    "category": "caching",
+    "estimatedImpact": "high"
+  },
+  {
+    "title": "O(N^2) Complexity in shiftElementsByOne",
+    "description": "The function getTargetIndex performs an O(N) indexOf search inside a loop, leading to O(N^2) complexity when shifting multiple elements.",
+    "deepLink": "https://github.com/robertracz-g/excalidraw/blob/7f66e1fe897873713ba04410534be2d97b9139af/packages/element/src/zindex.ts#L301",
+    "filePath": "packages/element/src/zindex.ts",
+    "lineNumber": 301,
+    "confidence": 2,
+    "rationale": "When moving multiple selected elements, 'getTargetIndex' is called for each. It scans the array with 'indexOf'. Optimizing this to look up indices from a pre-calculated map would reduce complexity.",
+    "context": "    const targetIndex = getTargetIndex(\n      appState,\n      elements,\n      boundaryIndex,\n      direction,\n      containingFrame,\n      scene,\n    );",
+    "language": "typescript",
+    "category": "loop-optimization",
+    "estimatedImpact": "medium"
+  }
+]
