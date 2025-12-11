@@ -208,17 +208,17 @@ export class LocalData {
       // before an IDB write finishes will read the latest value.
       updateBrowserStateVersion(STORAGE_KEYS.VERSION_FILES);
 
-      await Promise.all(
-        [...addedFiles].map(async ([id, fileData]) => {
-          try {
-            await set(id, fileData, filesStore);
-            savedFiles.set(id, fileData);
-          } catch (error: any) {
-            console.error(error);
-            erroredFiles.set(id, fileData);
-          }
-        }),
-      );
+      try {
+        await setMany([...addedFiles], filesStore);
+        for (const [id, fileData] of addedFiles) {
+          savedFiles.set(id, fileData);
+        }
+      } catch (error: any) {
+        console.error(error);
+        for (const [id, fileData] of addedFiles) {
+          erroredFiles.set(id, fileData);
+        }
+      }
 
       return { savedFiles, erroredFiles };
     },
